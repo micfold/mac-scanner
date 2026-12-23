@@ -59,6 +59,7 @@ struct PrintView: View {
         .padding(12)
         .onTapGesture { model.chooseFiles() }
     }
+    .background(.background)
   }
 
   @ViewBuilder private var preview: some View {
