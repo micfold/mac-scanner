@@ -29,7 +29,7 @@ public final class JobsModel {
   func cancel(_ job: PrintJob) async {
     do {
       try await session.services.printer.cancel(job: job.id)
-      session.log.append("Zrušena úloha #\(job.id)")
+      session.log.append("Zrušena úloha „\(job.name)“")
     } catch {
       self.error = ErrorText.describe(error)
     }
@@ -100,7 +100,7 @@ private struct JobRow<Accessory: View>: View {
   }
 
   private var details: String {
-    var parts = ["#\(job.id)"]
+    var parts = job.id < 0 ? ["čeká v Macu"] : ["#\(job.id)"]  // see LivePrinter.merge
     if let owner = job.owner { parts.append(owner) }
     if let pages = job.pagesCompleted { parts.append(plural(pages, "strana", "strany", "stran")) }
     return parts.joined(separator: " · ")

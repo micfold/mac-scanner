@@ -5,9 +5,11 @@ struct ScanView: View {
   @Bindable var model: ScanModel
 
   var body: some View {
-    HSplitView {
+    // A plain HStack, not `HSplitView`: see PrintView.
+    HStack(spacing: 0) {
       ScanSettingsForm(model: model)
-        .frame(minWidth: 300, idealWidth: 330, maxWidth: 400)
+        .frame(width: 330)
+      Divider()
       BatchView(model: model)
         .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -193,6 +195,7 @@ struct BatchView: View {
       } actions: {
         Button("Skenovat") { model.scan() }.buttonStyle(.borderedProminent)
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 14) {

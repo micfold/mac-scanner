@@ -10,7 +10,9 @@ struct SkenerApp: App {
   var body: some Scene {
     Window("Skener", id: "main") {
       RootView(model: model)
-        .frame(minWidth: 1020, minHeight: 660)
+        // Sidebar at its widest (260) + the Print screen's columns at their narrowest (240 + 280 + 320)
+        // + dividers. Any narrower and the columns overflow the window.
+        .frame(minWidth: 1110, minHeight: 660)
         .task { await model.run() }
     }
     .defaultSize(width: 1280, height: 820)

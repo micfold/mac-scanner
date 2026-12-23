@@ -134,6 +134,42 @@ enum PrintComposer {
     return output as Data
   }
 
+  /// Turns landscape pages a quarter turn so every page is portrait, like the paper in the tray.
+  /// The macOS queue does not rotate: it lays a landscape page 1:1 on the portrait sheet and cuts
+  /// off whatever sticks out on the right.
+  static func portraitPages(_ document: Data) -> Data {
+    guard let pages = pdfDocument(document), pages.numberOfPages > 0 else { return document }
+    let sizes = (1...pages.numberOfPages).map { number -> CGSize in
+      guard let page = pages.page(at: number) else { return .zero }
+      let box = page.getBoxRect(.mediaBox)
+      return page.rotationAngle % 180 == 0 ? box.size : CGSize(width: box.height, height: box.width)
+    }
+    guard sizes.contains(where: { $0.width > $0.height }) else { return document }
+
+    let output = NSMutableData()
+    var box = a4
+    guard let consumer = CGDataConsumer(data: output as CFMutableData),
+      let context = CGContext(consumer: consumer, mediaBox: &box, nil)
+    else { return document }
+    for (index, size) in sizes.enumerated() {
+      guard let page = pages.page(at: index + 1) else { continue }
+      let landscape = size.width > size.height
+      var sheet = CGRect(x: 0, y: 0, width: min(size.width, size.height), height: max(size.width, size.height))
+      context.beginPage(mediaBox: &sheet)
+      if landscape {
+        context.translateBy(x: sheet.width, y: 0)
+        context.rotate(by: .pi / 2)
+      }
+      context.concatenate(
+        page.getDrawingTransform(
+          .mediaBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true))
+      context.drawPDFPage(page)
+      context.endPage()
+    }
+    context.closePDF()
+    return output as Data
+  }
+
   /// Rasterises every page (white background) for on-screen preview.
   static func render(_ data: Data, width: Int) -> [Thumbnail] {
     guard let document = pdfDocument(data), document.numberOfPages > 0 else { return [] }

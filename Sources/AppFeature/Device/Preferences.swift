@@ -20,6 +20,12 @@ public final class Preferences {
     set { set(newValue, "device.v2") }
   }
 
+  /// The connected device as Bonjour last advertised it, to find it again after its IP changes.
+  public var knownDevice: Discovery.Device? {
+    get { value(Discovery.Device.self, "knownDevice.v1") }
+    set { set(newValue, "knownDevice.v1") }
+  }
+
   public var cupsQueue: String? {
     get { defaults.string(forKey: "cupsQueue") }
     set { defaults.set(newValue, forKey: "cupsQueue") }

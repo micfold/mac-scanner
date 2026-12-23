@@ -40,9 +40,11 @@ public final class AppModel {
   public let jobs: JobsModel
   public let discovery: Discovery
   public let log: LogStore
+  private let preferences: Preferences
 
   public init(factory: ServiceFactory, preferences: Preferences, log: LogStore) {
     self.log = log
+    self.preferences = preferences
     session = DeviceSession(factory: factory, preferences: preferences, log: log)
     scan = ScanModel(session: session, preferences: preferences)
     print = PrintModel(session: session, preferences: preferences)
@@ -71,8 +73,20 @@ public final class AppModel {
     await session.monitor()
   }
 
-  /// Uses the first discovered device when none is configured yet.
-  public func adoptDiscoveredDeviceIfNeeded() {
-    if session.address.isEmpty, let first = discovery.devices.first { session.connect(to: first.address) }
+  /// Uses the first discovered device when none is configured yet, and follows the connected one
+  /// to its new address when the saved one stops answering (the router gave it a different IP).
+  public func followDiscovery() {
+    let devices = discovery.devices
+    if session.address.isEmpty {
+      if let first = devices.first { session.connect(to: first.address) }
+    } else if let current = devices.first(where: { $0.address.host == session.address.host }) {
+      if preferences.knownDevice != current { preferences.knownDevice = current }
+    } else if session.connection != .online, let known = preferences.knownDevice,
+      known.address.host == session.address.host,  // not when the user typed another address since
+      let moved = devices.first(where: { $0.name == known.name })
+    {
+      log.append("\(known.name): \(known.address.host) → \(moved.address.host)")
+      session.connect(to: moved.address)
+    }
   }
 }
