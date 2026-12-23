@@ -43,7 +43,10 @@ public struct ServiceFactory: Sendable {
     let base = URLSessionTransport()
     let transport: any HTTPTransport = log.map { LoggingTransport(base, log: $0) } ?? base
     return DeviceServices(
-      printer: LivePrinter(client: IPPClient(printerURI: device.printerURI, transport: transport), cupsQueue: queue),
+      printer: LivePrinter(
+        client: IPPClient(printerURI: device.printerURI, transport: transport), cupsQueue: queue,
+        macQueue: queue.flatMap { URL(string: "ipp://localhost:631/printers/\($0)") }
+          .map { IPPClient(printerURI: $0, transport: transport, userName: NSUserName()) }),
       scanner: ESCLClient(endpoint: device.scannerEndpoint, transport: transport, log: log))
   }
 }
@@ -60,10 +63,36 @@ public enum PrintServiceError: Error, Equatable {
 struct LivePrinter: PrinterService {
   let client: IPPClient
   let cupsQueue: String?
+  /// The Mac's own queue for `cupsQueue` (CUPS speaks IPP too). Documents printed through it wait
+  /// there and reach the printer one at a time, so the printer alone never shows the whole batch.
+  var macQueue: IPPClient?
 
   func info() async throws -> PrinterInfo { try await client.printerInfo() }
-  func jobs() async throws -> [PrintJob] { try await client.jobs() }
-  func cancel(job: Int) async throws { try await client.cancelJob(job) }
+
+  func jobs() async throws -> [PrintJob] {
+    let onPrinter = try await client.jobs()
+    guard let macQueue, let onMac = try? await macQueue.jobs() else { return onPrinter }
+    return Self.merge(printerJobs: onPrinter, macJobs: onMac)
+  }
+
+  func cancel(job: Int) async throws {
+    if job < 0, let macQueue { try await macQueue.cancelJob(-job) } else { try await client.cancelJob(job) }
+  }
+
+  /// The printer's jobs plus those still waiting on the Mac. The waiting ones get negative ids, so
+  /// they cannot collide with the printer's own numbering and `cancel` knows where to send them.
+  /// The document the Mac is handing over right now is left out once the printer lists it too.
+  static func merge(printerJobs: [PrintJob], macJobs: [PrintJob]) -> [PrintJob] {
+    let printing = Set(printerJobs.filter(\.state.isActive).map(\.name))
+    let waiting = macJobs.filter { $0.state.isActive && !($0.state == .processing && printing.contains($0.name)) }
+      .sorted { $0.id < $1.id }
+      .map { job in
+        var job = job
+        job.id = -job.id
+        return job
+      }
+    return printerJobs + waiting
+  }
   func identify() async throws { try await client.identify() }
 
   func print(
@@ -77,7 +106,9 @@ struct LivePrinter: PrinterService {
       return "#\(id)"
     }
     guard let cupsQueue else { throw PrintServiceError.needsSystemQueue }
-    return try await SystemPrintQueue.print(pdf, jobName: jobName, queue: cupsQueue, ticket: ticket)
+    // An orientation the user picked is passed on as it is; left on automatic, the pages are turned here.
+    let upright = ticket.orientation == nil ? PrintComposer.portraitPages(pdf) : pdf
+    return try await SystemPrintQueue.print(upright, jobName: jobName, queue: cupsQueue, ticket: ticket)
   }
 }
 
@@ -86,6 +117,26 @@ public enum SystemPrintQueue {
   public static func destinations() async -> [String] {
     guard let output = try? await run("/usr/bin/lpstat", ["-e"]) else { return [] }
     return output.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
+  }
+
+  /// The macOS queue that drives the printer at `host` (or called `model`), if the Mac has one.
+  public static func queue(host: String, model: String?) async -> String? {
+    guard let output = try? await run("/usr/bin/lpstat", ["-v"]) else { return nil }
+    return queue(in: output, host: host, model: model)
+  }
+
+  /// Parses `lpstat -v`: "device for Canon_MF750C: dnssd://Canon%20MF750C._ipps._tcp.local./?uuid=…".
+  /// The wording before the name is localised, so only "<name>: <uri>" is relied on.
+  static func queue(in lpstat: String, host: String, model: String?) -> String? {
+    for line in lpstat.split(whereSeparator: \.isNewline) {
+      guard let colon = line.range(of: ": "), let name = line[..<colon.lowerBound].split(separator: " ").last
+      else { continue }
+      let uri = String(line[colon.upperBound...])
+      let readable = uri.removingPercentEncoding ?? uri
+      if URL(string: uri)?.host == host { return String(name) }
+      if let model, !model.isEmpty, readable.contains(model) { return String(name) }
+    }
+    return nil
   }
 
   static func print(_ pdf: Data, jobName: String, queue: String, ticket: PrintTicket) async throws -> String {

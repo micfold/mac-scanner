@@ -24,6 +24,11 @@ struct PrintView: View {
       PrintOptionsForm(model: model)
         .frame(width: 320)
     }
+    // Anywhere on the screen. Items, not just file URLs: Photos hands over pictures, not files.
+    .onDrop(of: [.fileURL, .pdf, .image], isTargeted: $isDropTargeted) { providers in
+      model.add(providers)
+      return true
+    }
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
         Button("Tisknout", systemImage: "printer") { model.print() }
@@ -54,12 +59,6 @@ struct PrintView: View {
         .padding(12)
         .onTapGesture { model.chooseFiles() }
     }
-    .dropDestination(for: URL.self) { urls, _ in
-      model.add(urls)
-      return true
-    } isTargeted: {
-      isDropTargeted = $0
-    }
   }
 
   @ViewBuilder private var preview: some View {
@@ -87,10 +86,6 @@ struct PrintView: View {
         Button("Otevřít soubory…") { model.chooseFiles() }.buttonStyle(.borderedProminent)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .dropDestination(for: URL.self) { urls, _ in
-        model.add(urls)
-        return true
-      }
     }
   }
 }

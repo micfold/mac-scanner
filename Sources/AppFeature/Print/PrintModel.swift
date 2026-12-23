@@ -95,6 +95,44 @@ public final class PrintModel {
     }
   }
 
+  /// Dropped items. Files come as they are; a picture dragged out of Photos is not a file yet, so
+  /// it is exported to a temporary one first.
+  func add(_ providers: [NSItemProvider]) {
+    for provider in providers {
+      if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+          guard let url else { return }
+          Task { @MainActor in self.add([url]) }
+        }
+      } else if let type = [UTType.pdf, .image].first(where: {
+        provider.hasItemConformingToTypeIdentifier($0.identifier)
+      }) {
+        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+          // The system removes its file as soon as this returns: keep a copy.
+          let copy = url.flatMap { try? Self.keep($0) }
+          Task { @MainActor in
+            if let copy {
+              self.add([copy])
+            } else {
+              self.banner = Banner(
+                kind: .error, text: error.map(ErrorText.describe) ?? "Obrázek se nepodařilo převzít.")
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ponytail: the copies stay in the temporary folder until macOS clears it; delete them once the
+  // document is built if large drops ever make that a problem.
+  private nonisolated static func keep(_ url: URL) throws -> URL {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let copy = folder.appendingPathComponent(url.lastPathComponent)
+    try FileManager.default.copyItem(at: url, to: copy)
+    return copy
+  }
+
   func remove(_ id: UUID) {
     documents.removeAll { $0.id == id }
     if selectedID == id { selectedID = documents.first?.id }

@@ -87,7 +87,16 @@ public final class DeviceSession {
     let caps = await capsTask.value
     guard current == address else { return }  // the user switched devices meanwhile
 
+    let firstContact = printer == nil
     printer = try? info.get()
+    // A printer that takes no PDF over IPP (raster only) prints through its macOS queue; pick it
+    // without asking, so printing works out of the box.
+    if firstContact, cupsQueue == nil, let printer, !printer.capabilities.acceptsPDF,
+      let queue = await SystemPrintQueue.queue(host: current.host, model: printer.makeAndModel)
+    {
+      log.append("Tiskárna nepřijímá PDF přímo → tisk přes frontu macOS „\(queue)“")
+      cupsQueue = queue
+    }
     self.scannerStatus = try? status.get()
     scannerCapabilities = caps
     switch (info, caps) {
