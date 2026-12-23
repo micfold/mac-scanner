@@ -7,18 +7,22 @@ struct PrintView: View {
   @State private var isDropTargeted = false
 
   var body: some View {
-    VStack(spacing: 0) {
-      if let banner = model.banner {
-        BannerView(banner: banner) { model.banner = nil }
-      }
-      HSplitView {
-        documentList
-          .frame(minWidth: 220, idealWidth: 250, maxWidth: 320)
+    // Fixed side columns in a plain HStack: `HSplitView` inside the navigation detail does not shrink
+    // its panes to the space it is given, so the screen overflowed the window in both directions.
+    HStack(spacing: 0) {
+      documentList
+        .frame(width: 240)
+      Divider()
+      VStack(spacing: 0) {
+        if let banner = model.banner {
+          BannerView(banner: banner) { model.banner = nil }
+        }
         preview
-          .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
-        PrintOptionsForm(model: model)
-          .frame(minWidth: 300, idealWidth: 330, maxWidth: 380)
       }
+      .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+      Divider()
+      PrintOptionsForm(model: model)
+        .frame(width: 320)
     }
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
@@ -82,6 +86,7 @@ struct PrintView: View {
       } actions: {
         Button("Otevřít soubory…") { model.chooseFiles() }.buttonStyle(.borderedProminent)
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       .dropDestination(for: URL.self) { urls, _ in
         model.add(urls)
         return true
