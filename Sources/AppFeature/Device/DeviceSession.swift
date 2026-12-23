@@ -56,6 +56,7 @@ public final class DeviceSession {
     printer = nil
     scannerCapabilities = nil
     scannerStatus = nil
+    connection = .connecting
     rebuildServices()
     Task { await refresh() }
   }
@@ -71,7 +72,8 @@ public final class DeviceSession {
       return
     }
     let current = address
-    if connection != .online { connection = .connecting }
+    // Retries of an unreachable device stay `.offline`, so the UI does not flap back to "connecting".
+    if connection == .notConfigured { connection = .connecting }
 
     let services = self.services
     let knownCaps = scannerCapabilities

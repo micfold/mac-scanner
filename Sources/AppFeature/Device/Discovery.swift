@@ -7,13 +7,15 @@ import PrinterKit
 @MainActor
 @Observable
 public final class Discovery {
-  public struct Device: Identifiable, Hashable, Sendable {
+  public struct Device: Identifiable, Hashable, Sendable, Codable {
     public var id: String { address.host }
     public var name: String
     public var address: DeviceAddress
   }
 
   public private(set) var devices: [Device] = []
+  /// Service names each browser currently sees, by service type.
+  @ObservationIgnored private var advertised: [String: Set<String>] = [:]
   @ObservationIgnored private var browsers: [NWBrowser] = []
 
   public init() {}
@@ -23,6 +25,11 @@ public final class Discovery {
     for type in ["_ipp._tcp", "_uscan._tcp"] {
       let browser = NWBrowser(for: .bonjourWithTXTRecord(type: type, domain: nil), using: .tcp)
       browser.browseResultsChangedHandler = { [weak self] results, _ in
+        let names = Set(
+          results.compactMap { result -> String? in
+            if case .service(let name, _, _, _) = result.endpoint { name } else { nil }
+          })
+        Task { @MainActor [weak self] in self?.setAdvertised(names, type: type) }
         for result in results { self?.resolve(result, type: type) }
       }
       browser.start(queue: .main)
@@ -59,7 +66,15 @@ public final class Discovery {
     connection.start(queue: .main)
   }
 
-  private func record(name: String, host: String, type: String, path: String?, port: Int) {
+  /// Takes the browser's current view of one service type and forgets devices nobody advertises any more.
+  func setAdvertised(_ names: Set<String>, type: String) {
+    advertised[type] = names
+    devices.removeAll { device in !advertised.values.contains { $0.contains(device.name) } }
+  }
+
+  func record(name: String, host: String, type: String, path: String?, port: Int) {
+    guard advertised[type]?.contains(name) == true else { return }  // gone while we were resolving it
+    devices.removeAll { $0.name == name && $0.address.host != host }  // same printer, new address
     var device = devices.first { $0.address.host == host } ?? Device(name: name, address: DeviceAddress(host: host))
     if type == "_ipp._tcp" {
       device.name = name

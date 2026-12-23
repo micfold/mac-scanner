@@ -20,7 +20,8 @@ public struct RootView: View {
     }
     .environment(model.session)
     .sheet(isPresented: $model.showLog) { LogView(log: model.log) }
-    .onChange(of: model.discovery.devices) { model.adoptDiscoveredDeviceIfNeeded() }
+    .onChange(of: model.discovery.devices) { model.followDiscovery() }
+    .onChange(of: model.session.connection) { model.followDiscovery() }
   }
 
   @ViewBuilder private var detail: some View {
